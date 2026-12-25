@@ -4,7 +4,7 @@ Sau khi nhóm đã đẩy thư mục `av-simul-s2st-envi` lên GitHub, mở mộ
 
 ```python
 # Ô 1: Kéo mã nguồn mới nhất từ GitHub của nhóm & cài thư viện GPU
-!git clone https://github.com/<ten-tai-khoan>/av-simul-s2st-envi.git
+!git clone https://github.com/tramb2306594/av-simul-s2st-envi.git
 %cd av-simul-s2st-envi
 !pip install -q -r requirements-cloud-gpu.txt
 

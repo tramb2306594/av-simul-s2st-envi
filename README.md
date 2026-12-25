@@ -84,13 +84,13 @@ python -m tier3_tts_system.orchestrator --demo-mock
 
 ## 5. Lệnh Đẩy Thư mục này lên GitHub Lần Đầu
 
-Sau khi tạo một Repository trống trên GitHub (ví dụ `https://github.com/<ten-tai-khoan>/av-simul-s2st-envi.git`), mở Terminal tại thư mục này và chạy:
+Sau khi tạo một Repository trống trên GitHub (`https://github.com/tramb2306594/av-simul-s2st-envi.git`), mở Terminal tại thư mục này và chạy:
 
 ```bash
 git init
 git add .
 git commit -m "chore: initialize 3-tier AV-SimulS2ST-EnVi thesis repository"
 git branch -M main
-git remote add origin https://github.com/<ten-tai-khoan>/av-simul-s2st-envi.git
+git remote add origin https://github.com/tramb2306594/av-simul-s2st-envi.git
 git push -u origin main
 ```
