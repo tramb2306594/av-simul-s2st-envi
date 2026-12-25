@@ -1,0 +1,223 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AV_SimulS2ST_EnVi_Pipeline_Contracts",
+  "description": "Chuẩn giao tiếp JSON/WebSocket liên tầng và cấu trúc Manifest dữ liệu cho hệ thống Dịch cabin Đa phương thức Anh-Việt",
+  "$defs": {
+    "Tier1_AVSR_Output_Event": {
+      "type": "object",
+      "description": "Gói tin xuất từ Tầng 1 (SV1: Streaming AVSR + Dynamic Gating) sang Tầng 2 (SV2: Simultaneous MT)",
+      "required": [
+        "session_id",
+        "chunk_id",
+        "ts_audio_start_ms",
+        "ts_audio_end_ms",
+        "ts_emit_ms",
+        "text_en_confirmed",
+        "text_en_tentative",
+        "snr_db",
+        "lip_confidence",
+        "gate_weight",
+        "visual_pause_cue",
+        "is_utterance_end"
+      ],
+      "properties": {
+        "session_id": { "type": "string", "examples": ["ted_talk_0042"] },
+        "chunk_id": { "type": "integer", "minimum": 0, "examples": [14] },
+        "ts_audio_start_ms": { "type": "integer", "minimum": 0, "examples": [5200] },
+        "ts_audio_end_ms": { "type": "integer", "minimum": 0, "examples": [5800] },
+        "ts_emit_ms": { "type": "integer", "minimum": 0, "examples": [6095] },
+        "text_en_confirmed": {
+          "type": "string",
+          "description": "Từ/cụm từ tiếng Anh mới được chốt ổn định (không đổi ở các chunk sau)",
+          "examples": ["medical diagnosis system"]
+        },
+        "text_en_tentative": {
+          "type": "string",
+          "description": "Phần dự đoán tạm thời sát mép phải bộ đệm (chỉ hiển thị UI mờ)",
+          "examples": ["with high"]
+        },
+        "word_timestamps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["word", "start_ms", "end_ms"],
+            "properties": {
+              "word": { "type": "string" },
+              "start_ms": { "type": "integer" },
+              "end_ms": { "type": "integer" }
+            }
+          }
+        },
+        "snr_db": { "type": "number", "description": "SNR ước lượng tức thời (dB)", "examples": [-2.4] },
+        "lip_confidence": { "type": "number", "minimum": 0.0, "maximum": 1.0, "examples": [0.92] },
+        "mouth_aspect_ratio": { "type": "number", "minimum": 0.0, "examples": [0.06] },
+        "gate_weight": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "description": "Trọng số g(t) điều tiết nhánh khẩu hình trong Gated Cross-Attention",
+          "examples": [0.88]
+        },
+        "visual_pause_cue": {
+          "type": "boolean",
+          "description": "Tín hiệu khép môi/ngắt hơi thị giác xuất hiện sớm 50-150ms trước khoảng lặng âm thanh",
+          "examples": [true]
+        },
+        "is_utterance_end": { "type": "boolean", "examples": [false] }
+      }
+    },
+    "Tier2_SimulMT_Output_Event": {
+      "type": "object",
+      "description": "Gói tin xuất từ Tầng 2 (SV2: Simultaneous En-Vi MT) sang Tầng 3 (SV3: Streaming TTS) - Không thu hồi",
+      "required": [
+        "session_id",
+        "segment_id",
+        "source_chunk_ids",
+        "src_audio_end_ts_ms",
+        "commit_ts_ms",
+        "text_vi_committed",
+        "commit_reason"
+      ],
+      "properties": {
+        "session_id": { "type": "string", "examples": ["ted_talk_0042"] },
+        "segment_id": { "type": "integer", "minimum": 0, "examples": [6] },
+        "source_chunk_ids": {
+          "type": "array",
+          "items": { "type": "integer" },
+          "examples": [[12, 13, 14]]
+        },
+        "src_en_consumed": {
+          "type": "string",
+          "examples": ["a reliable multimodal medical diagnosis system"]
+        },
+        "src_audio_end_ts_ms": { "type": "integer", "examples": [5800] },
+        "commit_ts_ms": { "type": "integer", "examples": [6420] },
+        "text_vi_committed": {
+          "type": "string",
+          "description": "Cụm văn bản tiếng Việt đã chốt cứng để tổng hợp giọng nói",
+          "examples": ["một hệ thống chẩn đoán y khoa đa phương thức đáng tin cậy,"]
+        },
+        "commit_reason": {
+          "type": "string",
+          "enum": ["local_agreement", "visual_pause_cue", "wait_k", "max_hold_exceeded", "vad_eos"],
+          "examples": ["visual_pause_cue"]
+        }
+      }
+    },
+    "Tier3_TTS_Playback_Telemetry": {
+      "type": "object",
+      "description": "Bản ghi đo đạc độ trễ đầu-cuối và trạng thái hàng đợi phát âm thanh tại Tầng 3 (SV3)",
+      "required": [
+        "session_id",
+        "segment_id",
+        "tts_synth_start_ts_ms",
+        "tts_first_audio_ready_ts_ms",
+        "speaker_play_start_ts_ms",
+        "speaker_play_end_ts_ms",
+        "pacing_speed_factor",
+        "queue_backlog_ms",
+        "end_to_end_latency_ms"
+      ],
+      "properties": {
+        "session_id": { "type": "string" },
+        "segment_id": { "type": "integer" },
+        "tts_synth_start_ts_ms": { "type": "integer", "examples": [6425] },
+        "tts_first_audio_ready_ts_ms": { "type": "integer", "examples": [6565] },
+        "speaker_play_start_ts_ms": { "type": "integer", "examples": [6580] },
+        "speaker_play_end_ts_ms": { "type": "integer", "examples": [8450] },
+        "ttfa_ms": { "type": "number", "examples": [140.0] },
+        "rtf": { "type": "number", "examples": [0.075] },
+        "pacing_speed_factor": { "type": "number", "minimum": 1.0, "maximum": 1.3, "examples": [1.08] },
+        "queue_backlog_ms": { "type": "number", "examples": [620.0] },
+        "end_to_end_latency_ms": {
+          "type": "number",
+          "description": "speaker_play_start_ts_ms - src_audio_end_ts_ms",
+          "examples": [2180.0]
+        },
+        "vram_allocated_mb": { "type": "number", "examples": [12840.5] }
+      }
+    },
+    "LRS3_EnVi_Simul_Manifest_Item": {
+      "type": "object",
+      "description": "Cấu trúc 1 mẫu dữ liệu trong tập kiểm thử chuẩn LRS3-EnVi-Simul",
+      "required": [
+        "utt_id",
+        "speaker_id",
+        "video_path",
+        "mouth_roi_path",
+        "audio_clean_path",
+        "duration_sec",
+        "fps",
+        "ref_en",
+        "word_alignments",
+        "ref_vi_simul",
+        "ref_vi_offline"
+      ],
+      "properties": {
+        "utt_id": { "type": "string", "examples": ["lrs3_test_FI8c1f35_0001"] },
+        "speaker_id": { "type": "string", "examples": ["FI8c1f35"] },
+        "video_path": { "type": "string" },
+        "mouth_roi_path": { "type": "string" },
+        "audio_clean_path": { "type": "string" },
+        "duration_sec": { "type": "number", "examples": [6.48] },
+        "fps": { "type": "integer", "const": 25 },
+        "ref_en": { "type": "string" },
+        "word_alignments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["word", "start_sec", "end_sec"],
+            "properties": {
+              "word": { "type": "string" },
+              "start_sec": { "type": "number" },
+              "end_sec": { "type": "number" }
+            }
+          }
+        },
+        "ref_vi_simul": {
+          "type": "string",
+          "description": "Bản dịch tiếng Việt văn phong dịch cabin tuyến tính (đã hiệu đính chéo)"
+        },
+        "ref_vi_offline": {
+          "type": "string",
+          "description": "Bản dịch tiếng Việt văn viết đầy đủ để đối chiếu"
+        },
+        "package_id": {
+          "type": "string",
+          "enum": ["A", "B", "C"],
+          "description": "Gói phân công công bằng 1:1:1 (A: câu 1-200, B: câu 201-400, C: câu 401-600)"
+        },
+        "primary_annotator": {
+          "type": "string",
+          "enum": ["SV1", "SV2", "SV3"]
+        },
+        "cross_reviewer": {
+          "type": "string",
+          "enum": ["SV1", "SV2", "SV3"]
+        }
+      }
+    },
+    "Tier3_Reverse_ASR_Eval_Item": {
+      "type": "object",
+      "description": "Bản ghi kiểm chứng ngược sóng âm TTS tiếng Việt bằng PhoWhisper của SV3 (Thực nghiệm 4a)",
+      "required": [
+        "utt_id",
+        "pacing_mode",
+        "crossfade_ms",
+        "tts_input_vi",
+        "phowhisper_transcript_vi",
+        "reverse_wer",
+        "asr_bleu"
+      ],
+      "properties": {
+        "utt_id": { "type": "string" },
+        "pacing_mode": { "type": "string", "examples": ["adaptive_vits_duration_1.0_1.2"] },
+        "crossfade_ms": { "type": "integer", "examples": [20] },
+        "tts_input_vi": { "type": "string" },
+        "phowhisper_transcript_vi": { "type": "string" },
+        "reverse_wer": { "type": "number", "examples": [3.2] },
+        "asr_bleu": { "type": "number", "examples": [41.8] }
+      }
+    }
+  }
+}

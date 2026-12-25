@@ -1,0 +1,48 @@
+# Byte-compiled / Python virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+
+# Heavy raw datasets & media files (NEVER push raw video/audio datasets to Git!)
+data/
+datasets/
+*.mp4
+*.mpg
+*.avi
+*.mov
+*.wav
+*.flac
+*.mp3
+*.tar
+*.tar.gz
+*.tgz
+*.zip
+*.7z
+*.npy
+*.npz
+
+# Keep lightweight sample test audio/plots ONLY inside explicit demo_samples if needed
+!experiments_and_reports/figures_pdf/*.pdf
+!experiments_and_reports/figures_pdf/*.png
+!experiments_and_reports/csv_tables/*.csv
+
+# Model checkpoints & weights
+models/
+checkpoints/
+*.pt
+*.pth
+*.bin
+*.safetensors
+*.onnx
+*.gguf
+
+# IDE & OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+._*

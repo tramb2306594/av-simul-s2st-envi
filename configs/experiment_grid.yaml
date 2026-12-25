@@ -1,0 +1,130 @@
+# Cấu hình Lưới Thực nghiệm Chuẩn (Experiment & Hyperparameter Grid)
+# Đề tài: Noise-Robust Audio-Visual Simultaneous En-Vi Speech Translation
+project:
+  name: "AV-SimulS2ST-EnVi"
+  seed: 42
+  hardware_target:
+    gpu_count: 1
+    vram_budget_gb: 16.0
+    video_fps: 25
+    audio_sample_rate_hz: 16000
+    tts_sample_rate_hz: 22050
+
+datasets:
+  benchmark_name: "LRS3-EnVi-Simul"
+  source_corpus: "LRS3-TED (test/val subset, ~1.0-1.5 hours, 500-800 utterances)"
+  noise_corpus: "MUSAN (babble, music, natural) + LRS3 (1-speaker interferer)"
+
+models:
+  preprocessing:
+    face_roi: "mediapipe_face_mesh_lip20"   # alternatives: ["retinaface_mbnet025", "dlib_68"]
+    mouth_crop_size: [88, 88]                # aligned 96x96 -> center crop 88x88 grayscale
+    vad: "silero_vad_v5_onnx"
+    vad_params:
+      frame_ms: 40
+      min_silence_ms: 500
+      speech_pad_ms: 100
+
+  tier1_avsr_candidates:
+    primary_proposed:
+      id: "mwhisper_flamingo_medium_dyngate"
+      backbone: "Whisper-Medium (769M) + AV-HuBERT-Large (325M) + Gated-XAttn (296M)"
+      total_params: "1.39B"
+      precision: "fp16"
+      est_vram_gb: 4.5
+    lightweight_fallback:
+      id: "mwhisper_flamingo_small_dyngate"
+      backbone: "Whisper-Small (244M) + AV-HuBERT-Large (325M) + Gated-XAttn (82M)"
+      total_params: "651M"
+      precision: "fp16"
+      est_vram_gb: 2.4
+    baselines:
+      - id: "whisper_medium_audio_only"
+        modality: "audio"
+        precision: "fp16"
+      - id: "whisper_flamingo_medium_static_gate"
+        modality: "audio_visual_static"
+        precision: "fp16"
+      - id: "auto_avsr_conformer"
+        modality: "audio_visual_early_fusion"
+        precision: "fp16"
+
+  tier2_simulmt_candidates:
+    primary_proposed:
+      id: "qwen2.5_3b_instruct_awq4bit"
+      architecture: "decoder_only_llm"
+      quantization: "4bit_awq"
+      est_vram_gb: 3.0
+    fast_seq2seq_specialist:
+      id: "vietai_envit5_base"
+      architecture: "encoder_decoder_t5"
+      precision: "fp16"
+      est_vram_gb: 1.2
+    multilingual_baseline:
+      id: "nllb_200_distilled_600m"
+      architecture: "encoder_decoder_transformer"
+      precision: "int8_ctranslate2"
+      est_vram_gb: 1.1
+
+  tier3_tts_candidates:
+    primary_proposed:
+      id: "piper_vits_vi_onnx"
+      architecture: "vits_onnx_runtime"
+      device: "cpu_4threads"
+      est_vram_gb: 0.0
+    contrastive_baseline:
+      id: "mms_tts_vie_fp16"
+      architecture: "vits_pytorch"
+      device: "cuda"
+      est_vram_gb: 0.7
+
+experiment_sweeps:
+  exp1_noise_robustness:
+    snr_db_levels: ["clean", 10, 5, 0, -5, -10]
+    noise_types: ["musan_babble_30spk", "musan_music", "musan_natural", "lrs3_interferer_1spk"]
+    systems_compared:
+      - "whisper_medium_audio_only"
+      - "whisper_flamingo_medium_static_gate"
+      - "mwhisper_flamingo_medium_dyngate"
+
+  exp2_visual_occlusion_ablation:
+    snr_db_fixed: [10, 0, -5]
+    occlusion_ratios: [0.0, 0.2, 0.5, 1.0]
+    occlusion_modes: ["zero_frame_head_turn", "gaussian_blur_sigma5", "mouth_box_mask"]
+    gating_variants:
+      - "no_gating_static"
+      - "hard_threshold_switch"
+      - "soft_confidence_snr_gate"
+    lip_confidence_thresholds: [0.30, 0.50, 0.65, 0.80]
+    snr_midpoint_db: [0.0, 5.0, 10.0]
+
+  exp3_simultaneous_policy_tradeoff:
+    tier1_streaming_grid:
+      min_chunk_size_sec: [0.25, 0.50, 0.80, 1.20]
+      rolling_buffer_length_sec: [15.0, 25.0]
+      avsr_policies: ["local_agreement_2", "alignatt"]
+      alignatt_frame_thresholds: [4, 8, 12, 16, 20]
+      beam_sizes: [1, 3, 5]
+    tier2_mt_policy_grid:
+      policies:
+        - "wait_k"
+        - "local_agreement"
+        - "local_agreement_np_guard"
+        - "local_agreement_np_guard_visual_cue"
+      wait_k_words: [1, 3, 5, 7, 9]
+      local_agreement_n: [2, 3]
+      np_max_hold_words: [0, 3, 5, 7]
+      max_context_tokens: [0, 100, 250, 500]
+      buffer_trim_strategies: ["sentences", "segments"]
+      mar_pause_threshold: 0.08
+      mar_pause_min_frames: 3
+
+  exp4_tts_pacing_and_stress_test:
+    stream_durations_min: [1, 5, 15]
+    pacing_modes:
+      - { mode: "fixed", speed: 1.00 }
+      - { mode: "fixed", speed: 1.15 }
+      - { mode: "adaptive_vits_length_scale", min_speed: 1.00, max_speed: 1.20, backlog_trigger_sec: 1.2 }
+      - { mode: "adaptive_wsola", min_speed: 1.00, max_speed: 1.20, backlog_trigger_sec: 1.2 }
+    crossfade_window_ms: [0, 10, 20, 35]
+    min_tts_syllables: [1, 3, 5]

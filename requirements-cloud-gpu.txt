@@ -1,0 +1,9 @@
+# Thư viện cài bổ sung khi kéo repo lên Kaggle GPU (2xT4 32GB) hoặc Google Colab GPU (T4 15GB)
+-r requirements-cpu-laptop.txt
+torch>=2.1.0
+transformers>=4.40.0
+accelerate>=0.29.0
+sentencepiece>=0.2.0
+huggingface-hub>=0.23.0
+gradio>=4.30.0
+unbabel-comet>=2.2.0
