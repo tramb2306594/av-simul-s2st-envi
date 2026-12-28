@@ -1,0 +1,5 @@
+split_name,num_utterances,unique_ted_speakers,total_duration_min,mean_duration_sec,mean_words_en,speaking_rate_wpm,head_final_np_utterances,head_final_np_ratio_pct
+Package A (SV1 Primary / SV3 Cross-Review),200,142,11.24,3.37,10.84,192.7,15,7.5
+Package B (SV2 Primary / SV1 Cross-Review),200,136,11.09,3.33,10.82,195.1,15,7.5
+Package C (SV3 Primary / SV2 Cross-Review),200,140,10.77,3.23,10.82,201.0,14,7.0
+Total LRS3-EnVi-Simul Benchmark,600,275,33.1,3.31,10.83,196.2,44,7.3
