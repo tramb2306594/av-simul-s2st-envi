@@ -25,7 +25,9 @@ datasets/
 *.npy
 *.npz
 
-# Keep lightweight sample test audio/plots ONLY inside explicit demo_samples if needed
+# Keep lightweight sample test audio/plots/benchmarks ONLY inside explicit folders
+!tier2_simulmt/data/
+!tier2_simulmt/data/*.jsonl
 !experiments_and_reports/figures_pdf/*.pdf
 !experiments_and_reports/figures_pdf/*.png
 !experiments_and_reports/csv_tables/*.csv
