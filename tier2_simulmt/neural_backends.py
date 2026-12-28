@@ -101,8 +101,13 @@ class EnViT5Backend(BaseSimulMTBackend):
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         self.num_beams = num_beams
         self.tokenizer = EnViT5SentencePieceWrapper(model_name)
-        # Lưu ý kỹ thuật: T5v1.1 (EnViT5) cần chạy float32 hoặc bfloat16 để không tràn số NaN trên GPU T4
-        dtype = torch.bfloat16 if (self.device == "cuda" and torch.cuda.is_bf16_supported()) else torch.float32
+        # Lưu ý kỹ thuật: T5v1.1 (EnViT5) cần chạy float32 trên T4 (sm_75); chỉ dùng bfloat16 trên Ampere+ (sm_80+)
+        use_bf16 = (
+            self.device == "cuda"
+            and torch.cuda.is_available()
+            and torch.cuda.get_device_capability()[0] >= 8
+        )
+        dtype = torch.bfloat16 if use_bf16 else torch.float32
         self.model = AutoModelForSeq2SeqLM.from_pretrained(model_name, torch_dtype=dtype).to(self.device)
         self.model.eval()
 
@@ -150,25 +155,30 @@ class Qwen25InstructBackend(BaseSimulMTBackend):
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         self.tokenizer = AutoTokenizer.from_pretrained(model_name)
 
-        load_kwargs = {}
+        self.model = None
         if self.device == "cuda" and load_in_4bit:
             try:
                 from transformers import BitsAndBytesConfig
-                load_kwargs["quantization_config"] = BitsAndBytesConfig(
+                q_cfg = BitsAndBytesConfig(
                     load_in_4bit=True,
                     bnb_4bit_quant_type="nf4",
                     bnb_4bit_compute_dtype=torch.float16,
                     bnb_4bit_use_double_quant=True,
                 )
-                load_kwargs["device_map"] = "auto"
-            except Exception:
-                load_kwargs["torch_dtype"] = torch.float16
-        elif self.device == "cuda":
-            load_kwargs["torch_dtype"] = torch.float16
+                self.model = AutoModelForCausalLM.from_pretrained(
+                    model_name,
+                    quantization_config=q_cfg,
+                    device_map="auto",
+                )
+            except Exception as e:
+                print(f"[SV2 Warning] 4-bit quantization unavailable ({e}); falling back to FP16 on CUDA.")
+                self.model = None
 
-        self.model = AutoModelForCausalLM.from_pretrained(model_name, **load_kwargs)
-        if "device_map" not in load_kwargs:
-            self.model = self.model.to(self.device)
+        if self.model is None:
+            fallback_kwargs = {"torch_dtype": torch.float16, "device_map": "auto"} if self.device == "cuda" else {}
+            self.model = AutoModelForCausalLM.from_pretrained(model_name, **fallback_kwargs)
+            if "device_map" not in fallback_kwargs:
+                self.model = self.model.to(self.device)
         self.model.eval()
 
     def translate(self, en_prefix: str, forced_vi_prefix: str = "") -> str:
@@ -199,6 +209,9 @@ class Qwen25InstructBackend(BaseSimulMTBackend):
                 **inputs,
                 max_new_tokens=64,
                 do_sample=False,
+                temperature=None,
+                top_p=None,
+                top_k=None,
                 pad_token_id=self.tokenizer.eos_token_id,
             )
         new_tokens = outputs[0][input_len:]
@@ -219,11 +232,30 @@ class NLLB200Backend(BaseSimulMTBackend):
 
         self.torch = torch
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-        self.tokenizer = AutoTokenizer.from_pretrained(model_name, src_lang="eng_Latn")
+        self.tokenizer = AutoTokenizer.from_pretrained(model_name, src_lang="eng_Latn", tgt_lang="vie_Latn")
         dtype = torch.float16 if self.device == "cuda" else torch.float32
         self.model = AutoModelForSeq2SeqLM.from_pretrained(model_name, torch_dtype=dtype).to(self.device)
         self.model.eval()
+        self.eng_lang_id = self.tokenizer.convert_tokens_to_ids("eng_Latn")
         self.vie_lang_id = self.tokenizer.convert_tokens_to_ids("vie_Latn")
+        self._special_strip_ids = {
+            self.eng_lang_id,
+            self.vie_lang_id,
+            self.tokenizer.eos_token_id,
+            self.tokenizer.bos_token_id,
+            self.tokenizer.pad_token_id,
+            self.model.config.decoder_start_token_id,
+        }
+
+    def _encode_vi_prefix_ids(self, vi_text: str) -> List[int]:
+        """Mã hóa tiền tố tiếng Việt tương thích cả transformers v4.x lẫn v5.0+ (đã bỏ `as_target_tokenizer`)."""
+        try:
+            raw_ids = self.tokenizer(text_target=vi_text, add_special_tokens=False)["input_ids"]
+        except TypeError:
+            raw_ids = self.tokenizer.encode(vi_text, add_special_tokens=False)
+        if raw_ids and isinstance(raw_ids[0], list):
+            raw_ids = raw_ids[0]
+        return [int(tid) for tid in raw_ids if int(tid) not in self._special_strip_ids]
 
     def translate(self, en_prefix: str, forced_vi_prefix: str = "") -> str:
         en_clean = en_prefix.strip()
@@ -232,14 +264,19 @@ class NLLB200Backend(BaseSimulMTBackend):
 
         inputs = self.tokenizer(en_clean, return_tensors="pt", truncation=True, max_length=300).to(self.device)
         gen_kwargs = {
-            **inputs,
+            "input_ids": inputs["input_ids"],
+            "attention_mask": inputs["attention_mask"],
             "max_new_tokens": 96,
             "num_beams": 1 if forced_vi_prefix.strip() else 2,
         }
+        dec_start = (
+            self.model.config.decoder_start_token_id
+            if self.model.config.decoder_start_token_id is not None
+            else self.tokenizer.eos_token_id
+        )
         if forced_vi_prefix.strip():
-            with self.tokenizer.as_target_tokenizer():
-                vi_ids = self.tokenizer.encode(forced_vi_prefix.strip(), add_special_tokens=False)
-            dec_prefix = [self.model.config.decoder_start_token_id, self.vie_lang_id] + vi_ids
+            vi_ids = self._encode_vi_prefix_ids(forced_vi_prefix.strip())
+            dec_prefix = [dec_start, self.vie_lang_id] + vi_ids
             gen_kwargs["decoder_input_ids"] = self.torch.tensor([dec_prefix], dtype=self.torch.long, device=self.device)
         else:
             gen_kwargs["forced_bos_token_id"] = self.vie_lang_id
